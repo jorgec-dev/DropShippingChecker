@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Drop Shipping Checker</title>
+  <meta name="description" content="Enter a store’s address to see whether it looks like a drop shipping business.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23c8321f' d='M1 4l7-3 7 3v8l-7 3-7-3z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <h1>Is this store drop shipping?</h1>
+    <p class="intro">Enter a store’s address. The checker reads its pages, code, products and policies, then shows what it found.</p>
+
+    <form id="form" novalidate>
+      <label for="url">Website address</label>
+      <div class="field">
+        <input id="url" name="url" type="text" inputmode="url" autocomplete="url" autocapitalize="none" spellcheck="false" placeholder="example.com" aria-describedby="error">
+        <button type="submit">Check store</button>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+    </form>
+
+    <p id="status" class="status" role="status"></p>
+    <article id="result" class="label" tabindex="-1" aria-labelledby="verdict" hidden></article>
+  </main>
+</body>
+</html>
