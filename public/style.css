@@ -1,0 +1,82 @@
+:root {
+  --bench: #d9e1e6;
+  --label: #fff;
+  --ink: #14191d;
+  --muted: #51606b;
+  --hair: #c3cdd4;
+  --stamp: #c8321f;
+  --clear: #17694a;
+  --display: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --body: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bench: #12181c; --label: #1c2429; --ink: #eaf0f3; --muted: #a0afb9;
+    --hair: #37444d; --stamp: #ff8a75; --clear: #6fd0a6;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bench); color: var(--ink); font: 1rem/1.5 var(--body); }
+main { max-width: 46rem; margin: 0 auto; padding: clamp(2rem, 8vh, 5rem) 1.25rem 4rem; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.1; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(2rem, 7vw, 3.25rem); letter-spacing: -.01em; }
+.intro { max-width: 34rem; margin: .75rem 0 2rem; color: var(--muted); }
+
+form label { display: block; font-weight: 600; margin-bottom: .4rem; }
+.field { display: flex; border: 3px solid var(--ink); background: var(--label); }
+.field:focus-within { outline: 3px solid var(--stamp); outline-offset: 2px; }
+input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 1.125rem; padding: .85rem 1rem; }
+input::placeholder { color: var(--muted); }
+button { border: 0; background: var(--ink); color: var(--label); font: 600 1rem var(--body); padding: 0 1.4rem; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--stamp); }
+button:focus-visible { outline: 2px solid var(--label); outline-offset: -6px; }
+button:disabled { background: var(--muted); cursor: progress; }
+.error { color: var(--stamp); font-weight: 600; margin: .6rem 0 0; }
+.error:empty, .status:empty { display: none; }
+.status { color: var(--muted); margin: 1.5rem 0 0; }
+
+/* The result is laid out like a shipping label: ruled cells in a heavy frame. */
+.label { margin-top: 2rem; background: var(--label); border: 3px solid var(--ink); }
+.label:focus { outline: 0; }
+.label > * + * { border-top: 3px solid var(--ink); }
+.cell { padding: 1.1rem 1.25rem; }
+.verdict { display: grid; grid-template-columns: 1fr auto; }
+.verdict h2 { font-size: clamp(1.6rem, 5vw, 2.35rem); }
+.verdict p { margin: .5rem 0 0; }
+.domain { color: var(--muted); overflow-wrap: anywhere; margin: 0 0 .35rem !important; }
+.score { border-left: 3px solid var(--ink); display: grid; place-content: center; text-align: center; min-width: 8rem; }
+.score strong { font: 700 3.25rem/1 var(--display); font-variant-numeric: tabular-nums; }
+.score span { color: var(--muted); font-size: .875rem; }
+.likely h2, .likely .score strong { color: var(--stamp); }
+.unlikely h2 { color: var(--clear); }
+
+.group h3 { font-size: 1.25rem; margin-bottom: .5rem; }
+.group ul { list-style: none; margin: 0; padding: 0; }
+.group li { display: grid; grid-template-columns: 3.25rem 1fr; padding: .65rem 0; border-top: 1px solid var(--hair); }
+.group li:first-child { border-top: 0; }
+.points { font: 700 1.125rem/1.35 var(--display); font-variant-numeric: tabular-nums; color: var(--muted); }
+.for .points { color: var(--stamp); }
+.against .points { color: var(--clear); }
+.finding { min-width: 0; overflow-wrap: anywhere; }
+.finding b { font-weight: 600; }
+.finding p { margin: 0; color: var(--muted); }
+.finding .example { font-size: .9rem; color: var(--ink); border-left: 2px solid var(--hair); padding-left: .6rem; margin-top: .3rem; }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: .875rem; color: var(--muted); font-weight: 600; }
+th, td { padding: .45rem 0; vertical-align: top; }
+td { border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
+th:last-child, td:last-child { text-align: right; padding-left: 1rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+a { color: inherit; text-underline-offset: .2em; }
+a:hover { color: var(--stamp); }
+a:focus-visible { outline: 2px solid var(--stamp); outline-offset: 2px; }
+s { color: var(--muted); margin-right: .4rem; }
+.note { color: var(--muted); font-size: .925rem; margin: 0; }
+
+@media (max-width: 34rem) {
+  .field { flex-direction: column; }
+  button { padding: .85rem; }
+  .verdict { grid-template-columns: 1fr; }
+  .score { border-left: 0; border-top: 3px solid var(--ink); padding: .75rem 1.25rem; place-content: start; grid-auto-flow: column; align-items: baseline; gap: .6rem; }
+}

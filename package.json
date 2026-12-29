@@ -1,0 +1,20 @@
+{
+  "name": "drop-shipping-checker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Estimates whether an online store is a drop shipping business.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "htmlparser2": "^12.0.0",
+    "tldts": "^7.6.10"
+  }
+}
