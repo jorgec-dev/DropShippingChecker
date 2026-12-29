@@ -1,7 +1,7 @@
 import { getDomain } from 'tldts';
 import { safeFetch } from './safeFetch.js';
 import { parsePage } from './page.js';
-import { fromJsonLd, fromShopify, fromWooCommerce } from './products.js';
+import { fromPage, fromShopify, fromWooCommerce, judgeMeUrl } from './products.js';
 
 const PAGE_KINDS = {
   shipping: /shipping|delivery|env[ií]os?\b|entregas?\b|livraison|versand|spedizion/i,
@@ -11,6 +11,8 @@ const PAGE_KINDS = {
   terms: /terms|t[eé]rminos|termos|conditions-generales|\bagb\b|termini/i,
 };
 const PRODUCT_PATH = /\/(products?|produtos?|productos?|produits?|produkte?|prodotti|item|dp|p)\/[^/?]+/i;
+const LISTING_PATH = /\/(collections?|shop|store|category|categoria|product-category|loja|tienda|catalog\w*)(\/[^/]+)*\/?$/i;
+const MAX_PRODUCT_PAGES = 10; // read one by one when there is no catalogue
 const CHALLENGE = /<title>\s*(just a moment|attention required|access denied|are you a robot|robot or human|pardon our interruption)/i;
 
 export function detectPlatform(page) {
@@ -43,8 +45,23 @@ export function pickPages(page, platform) {
     picked.returns ??= new URL('/policies/refund-policy', page.url).href;
     picked.contact ??= new URL('/policies/contact-information', page.url).href;
   }
-  const productLinks = [...new Set(links.filter((l) => PRODUCT_PATH.test(new URL(l.url).pathname)).map((l) => l.url))];
-  return { picked, productLinks };
+  const listing = platform === 'Shopify' ? new URL('/collections/all', page.url).href
+    : links.find((l) => LISTING_PATH.test(new URL(l.url).pathname) && !PRODUCT_PATH.test(new URL(l.url).pathname))?.url;
+  return { picked, listing, productLinks: productLinksOf(page) };
+}
+
+/** Links to different products; the same product is often linked per colour or per collection. */
+export function productLinksOf(page) {
+  const { origin } = new URL(page.url);
+  const found = new Set();
+  for (const link of page.links) {
+    const url = new URL(link.url);
+    if (url.origin !== origin || !PRODUCT_PATH.test(url.pathname)) continue;
+    url.pathname = url.pathname.replace(/\/collections\/[^/]+(?=\/products\/)/, '');
+    for (const key of [...url.searchParams.keys()]) if (/^(variant|utm_\w+|pr_\w+|_\w+)$/.test(key)) url.searchParams.delete(key);
+    found.add(url.href);
+  }
+  return [...found];
 }
 
 /** Runs at most `limit` calls at once, so one check does not hit a site with a burst. */
@@ -95,7 +112,7 @@ export async function collect(startUrl, { fetcher = safeFetch, signal } = {}) {
   }
 
   const site = {
-    startUrl, url: home.url, domain: getDomain(home.url) ?? new URL(home.url).hostname, certificateError,
+    startUrl, url: home.url, screened: home.screened, domain: getDomain(home.url) ?? new URL(home.url).hostname, certificateError,
     status: home.status, blocked: false, limited: false, platform: null, home: null, pages: {}, productPages: [],
     products: [], productSource: null, catalogueLimited: false, productPageHasGtin: false, registeredAt: await registration,
   };
@@ -115,17 +132,22 @@ export async function collect(startUrl, { fetcher = safeFetch, signal } = {}) {
   site.home = parsePage(home);
   site.platform = detectPlatform(site.home);
 
-  const get = polite(async (url, options = {}) => {
+  let slowDown = false; // the site refused an ordinary page, so stop asking for extra ones
+  const get = polite(async (url, { catalogue, extra, ...options } = {}) => {
+    if (extra && slowDown) return null;
     try {
       const response = await fetcher(url, { signal, insecure: Boolean(certificateError), ...options });
-      if (response.status === 429 && options.catalogue) site.catalogueLimited = true;
+      if (response.status === 429) {
+        if (catalogue) site.catalogueLimited = true;
+        else slowDown = true;
+      }
       return response.status === 200 && !response.truncated ? response : null;
     } catch {
       return null;
     }
   });
-  const getPage = async (url) => {
-    const response = await get(url);
+  const getPage = async (url, options) => {
+    const response = await get(url, options);
     return response && /html/i.test(response.headers['content-type'] ?? 'html') ? parsePage(response) : null;
   };
   const getJson = async (path) => {
@@ -133,7 +155,7 @@ export async function collect(startUrl, { fetcher = safeFetch, signal } = {}) {
     try { return response && JSON.parse(response.body); } catch { return null; }
   };
 
-  const { picked, productLinks } = pickPages(site.home, site.platform);
+  const { picked, listing, productLinks } = pickPages(site.home, site.platform);
   // The catalogue goes first: it is the best evidence, and sites may limit later requests.
   if (site.platform === 'Shopify') {
     site.products = fromShopify(await getJson('/products.json?limit=100'), home.url);
@@ -142,21 +164,50 @@ export async function collect(startUrl, { fetcher = safeFetch, signal } = {}) {
   }
   if (site.products.length) site.productSource = 'catalogue';
 
-  const readPages = Promise.all(Object.entries(picked).map(async ([kind, url]) => [kind, await getPage(url)]));
+  // One page often covers several topics, such as shipping and returns.
+  const requests = new Map([...new Set(Object.values(picked))].map((url) => [url, getPage(url)]));
+  const readPages = Promise.all(Object.entries(picked).map(async ([kind, url]) => [kind, await requests.get(url)]));
 
-  const candidates = site.products.length ? [site.products[0].url] : productLinks.slice(0, 4);
-  site.productPages = (await Promise.all(candidates.filter(Boolean).map(getPage))).filter(Boolean);
+  let candidates = site.products.slice(0, 3).map((p) => p.url);
+  if (!site.products.length) {
+    candidates = productLinks;
+    if (candidates.length < MAX_PRODUCT_PAGES && listing) {
+      const listed = await getPage(listing, { extra: true });
+      if (listed) candidates = [...new Set([...candidates, ...productLinksOf(listed)])];
+    }
+    candidates = candidates.filter((url) => url !== site.home.url).slice(0, MAX_PRODUCT_PAGES);
+  }
+  site.productPages = (await Promise.all(candidates.filter(Boolean).map((url) => getPage(url, { extra: true })))).filter(Boolean);
   if (site.home.isProduct) site.productPages.unshift(site.home);
-  site.productPageHasGtin = site.productPages.some((page) => fromJsonLd(page).some((p) => p.gtin));
+  site.productPageHasGtin = site.productPages.some((page) => fromPage(page).some((p) => p.gtin));
 
   if (!site.products.length) {
     const seen = new Set();
-    site.products = [site.home, ...site.productPages].flatMap(fromJsonLd).filter((product) => {
+    site.products = [site.home, ...site.productPages].flatMap(fromPage).filter((product) => {
       const key = `${product.url} ${product.title}`;
       return !seen.has(key) && seen.add(key);
     });
     if (site.products.length) site.productSource = 'pages';
   }
+
+  // Review apps add reviews by script, so they are read from where the script would get them.
+  await Promise.all(site.productPages.slice(0, 5).map(async (page) => {
+    const url = judgeMeUrl(page);
+    const read = async (address) => {
+      const response = await get(address, { accept: 'application/json', insecure: false });
+      try {
+        return response && parsePage({ url: address, body: String(JSON.parse(response.body).html ?? '') }).reviews;
+      } catch {
+        return null; // not the expected answer
+      }
+    };
+    const reviews = url && await read(url);
+    if (!reviews) return;
+    site.reviewsRead = true;
+    if (reviews.shown > page.reviews.shown) page.reviews = reviews;
+    // The newest are mostly praise, so the lowest rated are read too, only to look for complaints.
+    if (reviews.shown) page.lowReviews = (await read(`${url}&sort_by=rating&sort_dir=asc`))?.entries;
+  }));
 
   site.pages = Object.fromEntries((await readPages).filter(([, page]) => page));
   return site;

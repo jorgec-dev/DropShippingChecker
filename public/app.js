@@ -16,7 +16,7 @@ const VERDICTS = {
   blocked: ['The site blocked the check', 'It turns away automated visitors, so nothing could be read. This says nothing about whether it is drop shipping.'],
 };
 const GROUPS = {
-  products: 'Products', code: 'Front-end code', policies: 'Shipping and policies', integrity: 'Site integrity',
+  products: 'Products', reviews: 'Reviews', code: 'Front-end code', policies: 'Shipping and policies', integrity: 'Site integrity',
 };
 
 // Text from checked sites is untrusted, so it is only ever added as text nodes.
@@ -53,6 +53,20 @@ function productTable(products) {
       element('tbody', '', ...rows)));
 }
 
+// Links only: these sites do not allow automated reading.
+function elsewhere(domain) {
+  const name = encodeURIComponent(domain);
+  const sites = [
+    ['Trustpilot', `https://www.trustpilot.com/review/${name}`],
+    ['SmartCustomer', `https://www.smartcustomer.com/reviews/${name}`],
+    ['Reddit', `https://www.reddit.com/search/?q=${encodeURIComponent(`"${domain}"`)}`],
+    ['Google', `https://www.google.com/search?q=${encodeURIComponent(`"${domain}" reviews dropshipping OR scam`)}`],
+  ];
+  return element('section', 'cell group', element('h3', '', 'What customers say elsewhere'),
+    element('p', '', 'These sites do not let the checker read them, so they are not part of the score. Look there for reports of drop shipping or misleading sales.'),
+    element('p', 'links', ...sites.map(([label, href]) => Object.assign(element('a', '', label), { href, target: '_blank', rel: 'noopener noreferrer nofollow' }))));
+}
+
 function show(data) {
   const [title, summary] = VERDICTS[data.verdict];
   const heading = element('h2', '', title);
@@ -69,8 +83,15 @@ function show(data) {
     return items.length ? [element('section', 'cell group', element('h3', '', name), element('ul', '', ...items.map(finding)))] : [];
   });
 
-  result.replaceChildren(top, ...groups);
+  result.replaceChildren(top);
+  if (data.sum) {
+    const { for: plus, against, note } = data.sum;
+    result.append(element('section', 'cell group', element('h3', '', 'How the score adds up'),
+      element('p', '', `${plus} points towards drop shipping, ${against} points against: ${data.score} out of 100.${note ? ` ${note}` : ''}`)));
+  }
+  result.append(...groups);
   if (data.products.length) result.append(productTable(data.products));
+  if (data.score !== null || data.verdict === 'blocked' || data.verdict === 'limited') result.append(elsewhere(data.domain));
   if (data.score !== null) {
     result.append(element('footer', 'cell', element('p', 'note',
       'This is an estimate from public information, not proof. Drop shipping is legal, and a careful drop shipper can leave no trace. '

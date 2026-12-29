@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import zlib from 'node:zlib';
-import { isPublicAddress, safeFetch } from '../src/safeFetch.js';
+import { isFlagged, isPublicAddress, safeFetch } from '../src/safeFetch.js';
 
 test('only public addresses are allowed', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1',
@@ -21,11 +21,18 @@ test('private targets are refused however they are written', async () => {
   }
 });
 
+test('the answer of the threat filter is understood', () => {
+  assert.equal(isFlagged({ Status: 0, Answer: [{ type: 1, data: '0.0.0.0' }] }), true);
+  assert.equal(isFlagged({ Status: 0, Answer: [{ type: 5, data: 'x.com.' }, { type: 1, data: '8.8.8.8' }] }), false);
+  assert.equal(isFlagged({ Status: 3 }), false);
+});
+
 test('responses', async (t) => {
   const server = http.createServer((request, response) => {
     if (request.url === '/loop') return response.writeHead(302, { location: '/loop' }).end();
     if (request.url === '/hop') return response.writeHead(302, { location: '/page' }).end();
     if (request.url === '/file') return response.writeHead(302, { location: 'file:///etc/passwd' }).end();
+    if (request.url === '/zip') return response.writeHead(200, { 'content-type': 'application/zip' }).end('PK');
     if (request.url === '/slow') return undefined;
     if (request.url === '/bomb') return response.writeHead(200, { 'content-encoding': 'gzip' }).end(zlib.gzipSync(Buffer.alloc(20_000_000)));
     if (request.url === '/latin') return response.writeHead(200, { 'content-type': 'text/html; charset=iso-8859-1' }).end(Buffer.from([0xe9]));
@@ -44,5 +51,6 @@ test('responses', async (t) => {
   assert.ok(bomb.body.length < 200_000);
   await assert.rejects(get('/loop'), { code: 'REDIRECTS' });
   await assert.rejects(get('/file'), { code: 'BAD_URL' });
+  await assert.rejects(get('/zip'), { code: 'NOT_A_PAGE' });
   await assert.rejects(get('/slow', { timeout: 100 }), { code: 'TIMEOUT' });
 });

@@ -6,16 +6,19 @@ const RETURN_CHINA = new RegExp(`\\breturn(s|ed|ing)?\\b[^.\\n]{0,120}\\b${CHINA
 const PLACEHOLDER = /\[(insert|your|store|company|link)[^\]\n]{0,40}\]|\byour-?(store|email)@|@example\.com/i;
 const RANGE = /\b(\d{1,2})\s*(?:-|–|—|to|a|à|bis|and|e|y)\s*(\d{1,2})\s*(?:\w{1,12}\s+)?(?:days|dias|días|jours|tage|giorni)\b/gi;
 
-/** Longest delivery estimate stated, ignoring return windows and similar periods. */
-export function slowestDelivery(text) {
-  let slowest = null;
+/**
+ * Quickest delivery estimate stated, ignoring return windows and handling time.
+ * The quickest is used because genuine shops are also slow to the other side of the world.
+ */
+export function quickestDelivery(text) {
+  let quickest = null;
   for (const sentence of text.split(/[\n.!?]+/)) {
-    if (/refund|return|exchange|reembols|devolu|rembours|retour/i.test(sentence)) continue;
+    if (/refund|return|exchange|reembols|devolu|rembours|retour|process|prepar|handling/i.test(sentence)) continue;
     for (const [phrase, from, to] of sentence.matchAll(RANGE)) {
-      if (+to > +from && (!slowest || +to > slowest.to)) slowest = { from: +from, to: +to, phrase };
+      if (+to > +from && (!quickest || +to < quickest.to)) quickest = { from: +from, to: +to, phrase };
     }
   }
-  return slowest;
+  return quickest;
 }
 
 export function checkPolicies(site) {
@@ -36,11 +39,13 @@ export function checkPolicies(site) {
   const returns = RETURN_CHINA.exec(text);
   if (returns) add(18, 'Returns go to China', 'The returns text points to an address in China.', quote(returns));
 
-  const delivery = site.pages.shipping && slowestDelivery(site.pages.shipping.text);
+  // Some stores give estimates only on the products themselves.
+  const delivery = (site.pages.shipping && quickestDelivery(site.pages.shipping.text))
+    ?? quickestDelivery(site.productPages.map((page) => page.text).join('\n'));
   if (delivery && delivery.to >= 15) {
-    add(12, 'Slow delivery times', 'Long estimates often mean parcels travel directly from an overseas supplier.', [delivery.phrase]);
+    add(12, 'Slow delivery times', 'Even the quickest estimate is long, which often means parcels travel directly from an overseas supplier.', [delivery.phrase]);
   } else if (delivery) {
-    add(0, 'Normal delivery times', 'The longest delivery estimate found is under 15 days.', [delivery.phrase]);
+    add(0, 'Normal delivery times', 'The quickest delivery estimate found is under 15 days.', [delivery.phrase]);
   }
 
   const placeholder = PLACEHOLDER.exec(text);

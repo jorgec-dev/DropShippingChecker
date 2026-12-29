@@ -31,11 +31,11 @@ export function checkCatalogue(site) {
     ? `Read ${total} product${total === 1 ? '' : 's'} from the store’s public catalogue.`
     : `Read ${total} product${total === 1 ? '' : 's'} from individual pages, because ${site.catalogueLimited ? 'the site limited our requests' : 'the full catalogue is not public'}.`);
 
-  // One stray match may be a leftover; several, or a tenth of the catalogue, is a pattern.
+  // One stray match may be a leftover, unless there is little else to go by.
   const supplierMatch = (full, title, describe, test, example) => {
     const found = products.filter(test);
     if (!found.length) return;
-    const pattern = found.length >= 3 || found.length / total >= 0.1;
+    const pattern = found.length >= 3 || (found.length / total >= 0.1 && (found.length >= 2 || total <= 3));
     add(pattern ? full : Math.round(full / 2), title, `${describe} (${found.length} of ${total}).`, found.slice(0, 3).map(example), pattern);
   };
   const isSupplierSku = (sku) => ALIEXPRESS_SKU.test(sku) || CJ_SKU.test(sku);

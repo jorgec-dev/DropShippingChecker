@@ -38,6 +38,29 @@ test('returns results and readable errors', async (t) => {
   assert.equal((await post('{nope')).status, 400);
 });
 
+test('repeated checks share one result, unless trying again could help', async (t) => {
+  let runs = 0;
+  const { post } = await start(t, async (url) => { runs++; return { verdict: url === 'busy' ? 'limited' : 'unlikely' }; });
+  for (let i = 0; i < 2; i++) await post('{"url":"shop.com"}');
+  assert.equal(runs, 1);
+  for (let i = 0; i < 2; i++) await post('{"url":"busy"}');
+  assert.equal(runs, 3);
+});
+
+test('only a few checks run at once, and a finished one frees its place', async (t) => {
+  const finish = [];
+  const { post } = await start(t, () => new Promise((resolve) => { finish.push(resolve); }));
+  const waiting = [1, 2, 3, 4, 5].map((i) => post(`{"url":"${i}"}`));
+  while (finish.length < 5) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal((await post('{"url":"6"}')).status, 503);
+  finish.forEach((resolve) => resolve({}));
+  await Promise.all(waiting);
+  const next = post('{"url":"7"}');
+  while (finish.length < 6) await new Promise((resolve) => setTimeout(resolve, 5));
+  finish[5]({});
+  assert.equal((await next).status, 200);
+});
+
 test('limits how often one visitor can check', async (t) => {
   const { post } = await start(t, async () => ({}));
   const statuses = [];

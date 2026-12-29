@@ -3,6 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import zlib from 'node:zlib';
+import { hostProblem } from './address.js';
 
 // Visitors choose which address this server connects to, so every connection
 // (including each redirect hop) is checked against the *resolved* IP address.
@@ -49,7 +50,7 @@ function publicLookup(hostname, options, callback) {
   });
 }
 
-function assertAllowed(url, allowPrivate) {
+export function assertAllowed(url, allowPrivate = false) {
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new FetchError('BAD_URL', 'Only http and https addresses can be checked.');
   }
@@ -61,11 +62,40 @@ function assertAllowed(url, allowPrivate) {
   if (url.port && !['80', '443'].includes(url.port)) {
     throw new FetchError('BAD_URL', 'Only the standard web ports can be checked.');
   }
-  // Sockets skip the lookup for literal IPs, so those are checked here.
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  if (net.isIP(host) && !isPublicAddress(host)) {
-    throw new FetchError('BLOCKED_ADDRESS', 'That address is not on the public internet.');
+  // Sockets skip the lookup for literal IPs, so this must refuse them.
+  const problem = hostProblem(url.hostname);
+  if (problem) throw new FetchError('BLOCKED_ADDRESS', problem);
+}
+
+// Cloudflare's filtering resolver answers 0.0.0.0 for known malware and phishing domains.
+const FILTER = 'https://security.cloudflare-dns.com/dns-query';
+const OWN_SERVICES = new Set(['rdap.org', 'judge.me']);
+const KEEP = 10 * 60_000;
+const screened = new Map();
+
+/** True if known to be dangerous, false if not, null if the filter could not be asked. */
+async function askFilter(hostname, signal) {
+  try {
+    const response = await requestOnce(new URL(`${FILTER}?name=${encodeURIComponent(hostname)}&type=A`), {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), maxBytes: 50_000, accept: 'application/dns-json',
+    });
+    if (response.status !== 200) return null;
+    return isFlagged(JSON.parse(response.body));
+  } catch {
+    return null;
   }
+}
+
+export const isFlagged = (answer) => (answer.Answer ?? []).some((record) => record.data === '0.0.0.0');
+
+async function screen(hostname, signal) {
+  const known = screened.get(hostname);
+  if (known && Date.now() < known.until) return known.dangerous;
+  const dangerous = await askFilter(hostname, signal);
+  if (screened.size >= 1000) screened.delete(screened.keys().next().value);
+  // An unreachable filter is retried soon, but not before every single request.
+  screened.set(hostname, { dangerous, until: Date.now() + (dangerous === null ? 30_000 : KEEP) });
+  return dangerous;
 }
 
 function decode(buffer, contentType = '') {
@@ -96,6 +126,12 @@ function requestOnce(url, { signal, maxBytes, insecure, allowPrivate, accept }) 
       if (status >= 300 && status < 400 && headers.location) {
         response.destroy();
         return resolve({ status, headers, redirect: headers.location });
+      }
+
+      // Downloads, images and the like are never read.
+      if (status === 200 && headers['content-type'] && !/text\/|html|xml|json/i.test(headers['content-type'])) {
+        response.destroy();
+        return reject(new FetchError('NOT_A_PAGE', 'That address leads to a file, not a web page.'));
       }
 
       const encoding = headers['content-encoding']?.toLowerCase();
@@ -152,10 +188,18 @@ export async function safeFetch(input, options = {}) {
   const combined = signal ? AbortSignal.any([signal, timer]) : timer;
   try {
     let url = new URL(input);
+    let safe = false;
     for (let hop = 0; hop <= maxRedirects; hop++) {
       assertAllowed(url, allowPrivate);
+      if (!allowPrivate && !OWN_SERVICES.has(url.hostname)) {
+        const dangerous = await screen(url.hostname, combined);
+        if (dangerous) {
+          throw new FetchError('DANGEROUS', `${url.hostname} is on a list of malware and phishing sites, so it was not opened. Do not visit it.`);
+        }
+        safe = dangerous === false;
+      }
       const result = await requestOnce(url, { signal: combined, maxBytes, insecure, allowPrivate, accept });
-      if (!result.redirect) return { ...result, url: url.href };
+      if (!result.redirect) return { ...result, url: url.href, screened: safe };
       url = new URL(result.redirect, url);
     }
     throw new FetchError('REDIRECTS', 'The website redirects too many times.');

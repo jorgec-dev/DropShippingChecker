@@ -63,6 +63,9 @@ button:disabled { background: var(--muted); cursor: progress; }
 .finding p { margin: 0; color: var(--muted); }
 .finding .example { font-size: .9rem; color: var(--ink); border-left: 2px solid var(--hair); padding-left: .6rem; margin-top: .3rem; }
 
+.group > p { margin: 0; color: var(--muted); }
+.group > .links { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin-top: .6rem; color: var(--ink); }
+
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: .875rem; color: var(--muted); font-weight: 600; }
 th, td { padding: .45rem 0; vertical-align: top; }
